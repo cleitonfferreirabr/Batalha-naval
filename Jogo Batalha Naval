@@ -1,0 +1,90 @@
+// batalha_areas.c
+// Compile: gcc -o batalha_areas batalha_areas.c -lm
+// Run: ./batalha_areas
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#include <string.h>
+
+#define ROWS 10
+#define COLS 10
+
+// Board cell flags
+#define EMPTY 0
+#define CONE  1
+#define CROSS 2
+#define OCTA  4
+
+void init_board(int board[ROWS][COLS]) {
+    for (int r = 0; r < ROWS; ++r)
+        for (int c = 0; c < COLS; ++c)
+            board[r][c] = EMPTY;
+}
+
+int in_bounds(int r, int c) {
+    return (r >= 0 && r < ROWS && c >= 0 && c < COLS);
+}
+
+// Mark a cell with a given flag (bitwise OR to allow overlaps)
+void mark_cell(int board[ROWS][COLS], int r, int c, int flag) {
+    if (in_bounds(r,c)) board[r][c] |= flag;
+}
+
+// Octaedro: Manhattan distance <= radius
+void apply_octahedron(int board[ROWS][COLS], int r0, int c0, int radius) {
+    for (int r = r0 - radius; r <= r0 + radius; ++r) {
+        for (int c = c0 - radius; c <= c0 + radius; ++c) {
+            if (!in_bounds(r,c)) continue;
+            int manh = abs(r - r0) + abs(c - c0);
+            if (manh <= radius) mark_cell(board, r, c, OCTA);
+        }
+    }
+}
+
+// Cruz: along 4 cardinal directions up to radius (includes center)
+void apply_cross(int board[ROWS][COLS], int r0, int c0, int radius, int include_center) {
+    if (include_center) mark_cell(board, r0, c0, CROSS);
+    // up
+    for (int d = 1; d <= radius; ++d) {
+        if (in_bounds(r0 - d, c0)) mark_cell(board, r0 - d, c0, CROSS);
+        if (in_bounds(r0 + d, c0)) mark_cell(board, r0 + d, c0, CROSS);
+        if (in_bounds(r0, c0 - d)) mark_cell(board, r0, c0 - d, CROSS);
+        if (in_bounds(r0, c0 + d)) mark_cell(board, r0, c0 + d, CROSS);
+    }
+}
+
+// Cone: direction vector (dx,dy) not necessarily unit; angle_deg is full cone angle (e.g., 60º), radius is max distance
+// We include center? Usually not; we start from adjacent cells. We'll exclude r0,c0 by default.
+void apply_cone(int board[ROWS][COLS], int r0, int c0, double dir_r, double dir_c, double radius, double angle_deg) {
+    // Normalize direction vector
+    double Dnorm = sqrt(dir_r*dir_r + dir_c*dir_c);
+    if (Dnorm == 0.0) return;
+    double Dx = dir_r / Dnorm;
+    double Dy = dir_c / Dnorm;
+    double half_angle_rad = (angle_deg / 2.0) * M_PI / 180.0;
+    double cos_limit = cos(half_angle_rad);
+
+    int rmin = (int)floor(r0 - radius);
+    int rmax = (int)ceil (r0 + radius);
+    int cmin = (int)floor(c0 - radius);
+    int cmax = (int)ceil (c0 + radius);
+
+    for (int r = rmin; r <= rmax; ++r) {
+        for (int c = cmin; c <= cmax; ++c) {
+            if (!in_bounds(r,c)) continue;
+            int dr = r - r0;
+            int dc = c - c0;
+            double dist = sqrt((double)(dr*dr + dc*dc));
+            if (dist < 1e-9) continue; // skip center
+            if (dist > radius + 1e-9) continue;
+            // compute normalized vector from center to cell
+            double vx = (double)dr / dist;
+            double vy = (double)dc / dist;
+            double dot = vx*Dx + vy*Dy; // cos of angle between them
+            if (dot >= cos_limit) {
+                mark_cell(board, r, c, CONE);
+            }
+        }
+    }
+}
